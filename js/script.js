@@ -3,53 +3,37 @@
 // CONFIGURAÇÃO GLOBAL
 // ==============================
 //
-
 let breaks = [];
 let cores = [];
 let numClasses = 3;
 let paletaAtual = "Reds";
-let primeiraCarga = true;
 
 let mapa;
 let camadaGeojson;
 
 let cidadeAtual = "americana";
+let eleicaoAtual = "2022";
+let visualizacaoAtual = "indicador";
 
-const indicadoresDisponiveis = [
-    "moradores",
-    "perc_mulheres",
-    "perc_jovens",
-    "renda_media",
-    "1212_DEPUTADO_FEDERAL",
-    "13133_DEPUTADO_ESTADUAL",
-    "1313_DEPUTADO_FEDERAL",
-    "1319_DEPUTADO_FEDERAL",
-    "13900_DEPUTADO_ESTADUAL",
-    "13_DEPUTADO_ESTADUAL",
-    "13_DEPUTADO_FEDERAL",
-    "1818_DEPUTADO_FEDERAL",
-    "4040_DEPUTADO_FEDERAL",
-    "50000_DEPUTADO_ESTADUAL",
-    "50005_DEPUTADO_ESTADUAL",
-    "5000_DEPUTADO_FEDERAL",
-    "5010_DEPUTADO_FEDERAL",
-    "50110_DEPUTADO_ESTADUAL",
-    "5021_DEPUTADO_FEDERAL",
-    "50789_DEPUTADO_ESTADUAL",
-    "5089_DEPUTADO_FEDERAL",
-    "50_DEPUTADO_ESTADUAL",
-    "50_DEPUTADO_FEDERAL",
-    "1100_DEPUTADO_FEDERAL",
-    "12345_DEPUTADO_ESTADUAL", 
-    "40000_DEPUTADO_ESTADUAL", 
-    "13121_DEPUTADO_ESTADUAL", 
-    "6565_DEPUTADO_FEDERAL", 
-    "13016_DEPUTADO_ESTADUAL", 
-    "2323_DEPUTADO_FEDERAL", 
-    "2234_DEPUTADO_FEDERAL", 
-    "13180_DEPUTADO_ESTADUAL", 
-    "1919_DEPUTADO_FEDERAL", 
-    "13123_DEPUTADO_ESTADUAL" 
+let indicadorAtual = "moradores";
+let categoriasMaisVotados = [];
+let coresCategorias = {};
+
+const camposIgnorados = [
+    "id_2022",
+    "NM_LOCAL_VOTACAO",
+
+    "mais_votado_numero",
+    "mais_votado_percentual",
+    "mais_votado_nome",
+
+    "segundo_mais_votado_numero",
+    "segundo_mais_votado_percentual",
+    "segundo_mais_votado_nome",
+
+    "locais_agregados",
+    "origem_votacao",
+    "geometry"
 ];
 
 const zoomExtraPorCidade = {
@@ -67,14 +51,43 @@ const zoomExtraPorCidade = {
     "são paulo2": 0
 };
 
-let indicadorAtual = indicadoresDisponiveis[0];
-
 let dadosGeo = null;
 //
 // ==============================
 // MAPA
 // ==============================
 //
+
+
+function ehCandidato(campo) {
+
+    if (
+        camposIgnorados.includes(campo)
+    ) {
+        return false;
+    }
+
+    return /^\d+_/.test(campo);
+
+}
+
+
+
+function obterCampos() {
+
+    if (
+        !dadosGeo ||
+        !dadosGeo.features ||
+        !dadosGeo.features.length
+    ) {
+        return [];
+    }
+
+    return Object.keys(
+        dadosGeo.features[0].properties
+    );
+
+}
 
 function iniciarMapa() {
 
@@ -99,9 +112,25 @@ function iniciarMapa() {
 async function carregarGeojson() {
 
     const resposta =
-        await fetch(`data/${cidadeAtual}.geojson`);
+        await fetch(
+            `data/${eleicaoAtual}/${cidadeAtual}.geojson`
+        );
 
-    dadosGeo = await resposta.json();
+    if (!resposta.ok) {
+
+        console.error(
+            "Erro ao carregar:",
+            resposta.status,
+            resposta.statusText
+        );
+
+        return;
+    }
+
+    dadosGeo =
+        await resposta.json();
+
+    carregarIndicadores();
 
     desenharMapa(true);
 
@@ -158,18 +187,49 @@ function getCor(valor) {
 
 function atualizarClassificacao() {
 
-    const valores = dadosGeo.features
-        .map(f => f.properties[indicadorAtual])
-        .filter(v => v !== null && v !== undefined);
+    if (
+        visualizacaoAtual === "mais_votado"
+    ) {
 
-    breaks = calcularJenks(
-        valores,
-        numClasses
-    );
+        prepararCategoriasMaisVotados();
 
-    cores = gerarCores(
-        breaks.length - 1
-    );
+        breaks = [];
+        cores = [];
+
+        return;
+    }
+
+    const valores =
+        dadosGeo.features
+            .map(feature =>
+                obterValor(feature)
+            )
+            .filter(
+                valor =>
+                    valor !== null &&
+                    valor !== undefined &&
+                    !isNaN(Number(valor))
+            )
+            .map(Number);
+
+    if (valores.length === 0) {
+
+        breaks = [];
+        cores = [];
+
+        return;
+    }
+
+    breaks =
+        calcularJenks(
+            valores,
+            numClasses
+        );
+
+    cores =
+        gerarCores(
+            breaks.length - 1
+        );
 
 }
 
@@ -189,48 +249,32 @@ function desenharMapa(reenquadrar = false) {
         mapa.removeLayer(camadaGeojson);
     }
 
-    camadaGeojson = L.geoJSON(dadosGeo, {
+    camadaGeojson =
+        L.geoJSON(
+            dadosGeo,
+            {
 
-        style: function(feature) {
+                style: function(feature) {
 
-            const valor =
-                feature.properties[indicadorAtual];
+                    return {
+                        color: "#555",
+                        weight: 1,
+                        fillOpacity: 0.7,
+                        fillColor:
+                            obterCor(feature)
+                    };
 
-            return {
-                color: "#555",
-                weight: 1,
-                fillOpacity: 0.7,
-                fillColor: getCor(valor)
-            };
+                },
 
-        },
+                onEachFeature:
+                    configurarFeature
 
-        onEachFeature: function(
-            feature,
-            layer
-        ) {
-
-            const valor =
-                feature.properties[indicadorAtual];
-
-            layer.bindPopup(`
-                <b>${feature.properties.locais_agregados || "Local"}</b><br>
-                ${indicadorAtual}: ${
-                    valor != null
-                        ? Number(valor).toFixed(2)
-                        : "-"
-                }
-            `);
-
-        }
-
-    }).addTo(mapa);
+            }
+        ).addTo(mapa);
 
     if (reenquadrar) {
-
-    enquadrarMapa();
-
-}
+        enquadrarMapa();
+    }
 
     criarLegenda();
 
@@ -251,42 +295,34 @@ function atualizarMapa() {
 
     atualizarClassificacao();
 
-    camadaGeojson.setStyle(function(feature) {
+    camadaGeojson.setStyle(
+        function(feature) {
 
-        const valor =
-            feature.properties[indicadorAtual];
+            return {
+                color: "#555",
+                weight: 1,
+                fillOpacity: 0.7,
+                fillColor:
+                    obterCor(feature)
+            };
 
-        return {
-            color: "#555",
-            weight: 1,
-            fillOpacity: 0.7,
-            fillColor: getCor(valor)
-        };
+        }
+    );
 
-    });
+    camadaGeojson.eachLayer(
+        function(layer) {
 
-    camadaGeojson.eachLayer(function(layer) {
+            configurarFeature(
+                layer.feature,
+                layer
+            );
 
-        const props =
-            layer.feature.properties;
-
-        const valor =
-            props[indicadorAtual];
-
-        layer.bindPopup(`
-            <b>${props.locais_agregados || "Local"}</b><br>
-            ${indicadorAtual}: ${
-                valor != null
-                    ? Number(valor).toFixed(2)
-                    : "-"
-            }
-        `);
-
-    });
+        }
+    );
 
     criarLegenda();
-
 }
+
 
 function enquadrarMapa() {
 
@@ -322,46 +358,113 @@ function criarLegenda() {
         old.remove();
     }
 
-    let legend = L.control({
-        position: "bottomright"
-    });
+    let legend =
+        L.control({
+            position: "bottomright"
+        });
 
-    legend.onAdd = function () {
+    legend.onAdd =
+        function() {
 
-        let div =
-            L.DomUtil.create(
-                "div",
-                "info legend"
-            );
+            let div =
+                L.DomUtil.create(
+                    "div",
+                    "info legend"
+                );
 
-        div.id = "legend";
+            div.id = "legend";
 
-        for (
-            let i = 0;
-            i < breaks.length - 1;
-            i++
-        ) {
+            if (
+                visualizacaoAtual ===
+                "mais_votado"
+            ) {
 
-            div.innerHTML += `
-                <div>
-                    <i style="
-                        background:${cores[i]};
-                        width:18px;
-                        height:18px;
-                        display:inline-block;
-                        margin-right:6px;
-                    "></i>
-                    ${breaks[i].toFixed(3)}
-                    –
-                    ${breaks[i + 1].toFixed(3)}
-                </div>
-            `;
+                div.innerHTML =
+                    "<b>Mais votados</b><br><br>";
 
-        }
+                categoriasMaisVotados
+                    .forEach(numero => {
 
-        return div;
+                        const cor =
+                            coresCategorias[
+                                numero
+                            ];
 
-    };
+                        const feature =
+                            dadosGeo.features.find(
+                                f =>
+                                    String(
+                                        f.properties
+                                            .mais_votado_numero
+                                    ) === numero
+                            );
+
+                        const nome =
+                            feature
+                                ?.properties
+                                ?.mais_votado_nome
+                            || "";
+
+                        div.innerHTML += `
+                            <div>
+                                <i style="
+                                    background:${cor};
+                                    width:18px;
+                                    height:18px;
+                                    display:inline-block;
+                                    margin-right:6px;
+                                "></i>
+
+                                ${numero}
+                                ${
+                                    nome
+                                        ? " — " + nome
+                                        : ""
+                                }
+                            </div>
+                        `;
+
+                    });
+
+                return div;
+
+            }
+
+            if (
+                breaks.length < 2
+            ) {
+
+                return div;
+
+            }
+
+            for (
+                let i = 0;
+                i < breaks.length - 1;
+                i++
+            ) {
+
+                div.innerHTML += `
+                    <div>
+                        <i style="
+                            background:${cores[i]};
+                            width:18px;
+                            height:18px;
+                            display:inline-block;
+                            margin-right:6px;
+                        "></i>
+
+                        ${breaks[i].toFixed(3)}
+                        –
+                        ${breaks[i + 1].toFixed(3)}
+                    </div>
+                `;
+
+            }
+
+            return div;
+
+        };
 
     legend.addTo(mapa);
 
@@ -378,22 +481,207 @@ function carregarIndicadores() {
     const select =
         document.getElementById("indicador");
 
+    const label =
+        select.previousElementSibling;
+
     select.innerHTML = "";
 
-    indicadoresDisponiveis.forEach(ind => {
+    // =================================
+    // MAIS VOTADO
+    // =================================
+
+    if (
+        visualizacaoAtual === "mais_votado"
+    ) {
+
+        label.textContent =
+            "Visualização";
 
         const opt =
             document.createElement("option");
 
-        opt.value = ind;
-        opt.textContent = ind;
+        opt.value =
+            "mais_votado";
+
+        opt.textContent =
+            "Candidato mais votado";
 
         select.appendChild(opt);
 
-    });
+        select.disabled = true;
 
-    indicadorAtual =
-        indicadoresDisponiveis[0];
+        indicadorAtual =
+            "mais_votado";
+
+        return;
+    }
+
+    // =================================
+    // MARGEM
+    // =================================
+
+    if (
+        visualizacaoAtual === "margem"
+    ) {
+
+        label.textContent =
+            "Visualização";
+
+        const opt =
+            document.createElement("option");
+
+        opt.value =
+            "margem";
+
+        opt.textContent =
+            "Margem de vitória";
+
+        select.appendChild(opt);
+
+        select.disabled = true;
+
+        indicadorAtual =
+            "margem";
+
+        return;
+    }
+
+    // =================================
+    // MENU NORMAL
+    // =================================
+
+    select.disabled = false;
+
+    const campos =
+        obterCampos();
+
+    let camposDisponiveis = [];
+
+    // =================================
+    // INDICADORES
+    // =================================
+
+    if (
+        visualizacaoAtual === "indicador"
+    ) {
+
+        label.textContent =
+            "Indicador";
+
+        camposDisponiveis =
+            campos.filter(campo => {
+
+                return (
+                    !camposIgnorados.includes(
+                        campo
+                    )
+                    &&
+                    !ehCandidato(campo)
+                );
+
+            });
+
+    }
+
+    // =================================
+    // CANDIDATOS
+    // =================================
+
+    else if (
+        visualizacaoAtual === "candidato"
+    ) {
+
+        label.textContent =
+            "Candidato";
+
+        camposDisponiveis =
+            campos.filter(campo =>
+                ehCandidato(campo)
+            );
+
+    }
+
+    // =================================
+    // SEM CAMPOS
+    // =================================
+
+    if (
+        camposDisponiveis.length === 0
+    ) {
+
+        const opt =
+            document.createElement(
+                "option"
+            );
+
+        opt.value = "";
+
+        opt.textContent =
+            "Nenhum candidato encontrado";
+
+        select.appendChild(opt);
+
+        indicadorAtual =
+            null;
+
+        console.log(
+            "Campos encontrados:",
+            campos
+        );
+
+        return;
+    }
+
+    // =================================
+    // CRIAR MENU
+    // =================================
+
+    camposDisponiveis.forEach(
+        campo => {
+
+            const opt =
+                document.createElement(
+                    "option"
+                );
+
+            opt.value =
+                campo;
+
+            opt.textContent =
+                nomeCampoFormatado(
+                    campo
+                );
+
+            select.appendChild(opt);
+
+        }
+    );
+
+    // =================================
+    // SELEÇÃO
+    // =================================
+
+    if (
+        indicadorAtual &&
+        camposDisponiveis.includes(
+            indicadorAtual
+        )
+    ) {
+
+        select.value =
+            indicadorAtual;
+
+    }
+
+    else {
+
+        indicadorAtual =
+            camposDisponiveis[0];
+
+        select.value =
+            indicadorAtual;
+
+    }
 
 }
 
@@ -413,6 +701,37 @@ const nomesIndicadores = {
     perc_jovens: "% Jovens",
     renda_media: "Renda Média"
 };
+
+function nomeCampoFormatado(campo) {
+
+    if (
+        nomesIndicadores[campo]
+    ) {
+
+        return nomesIndicadores[campo];
+
+    }
+
+    if (
+        ehCandidato(campo)
+    ) {
+
+        const partes =
+            campo.split("_");
+
+        const numero =
+            partes.shift();
+
+        const nome =
+            partes.join(" ");
+
+        return `${numero} — ${nome}`;
+
+    }
+
+    return campo;
+
+}
 
 function nomeIndicadorFormatado() {
 
@@ -438,9 +757,6 @@ document.addEventListener(
     function () {
 
         iniciarMapa();
-
-        carregarIndicadores();
-
         carregarGeojson();
 
         document
@@ -510,5 +826,347 @@ document.addEventListener(
         baixarMapaPDF
     );
 
+
+document
+    .getElementById("eleicao")
+    .addEventListener(
+        "change",
+        function(e) {
+
+            eleicaoAtual =
+                e.target.value;
+
+            visualizacaoAtual =
+                "indicador";
+
+            document
+                .getElementById(
+                    "visualizacao"
+                )
+                .value =
+                "indicador";
+
+            indicadorAtual =
+                null;
+
+            carregarGeojson();
+
+        }
+    );
+
+
+    document
+    .getElementById("visualizacao")
+    .addEventListener(
+        "change",
+        function(e) {
+
+            visualizacaoAtual =
+                e.target.value;
+
+            indicadorAtual =
+                null;
+
+            carregarIndicadores();
+
+            atualizarMapa();
+
+        }
+    );
+
     }
 );
+
+function obterValor(feature) {
+
+    const props =
+        feature.properties;
+
+    if (visualizacaoAtual === "indicador") {
+
+        return props[indicadorAtual];
+
+    }
+
+    if (visualizacaoAtual === "candidato") {
+
+        return props[indicadorAtual];
+
+    }
+
+    if (visualizacaoAtual === "margem") {
+
+        const primeiro =
+            Number(props.mais_votado_percentual);
+
+        const segundo =
+            Number(props.segundo_mais_votado_percentual);
+
+        if (
+            isNaN(primeiro) ||
+            isNaN(segundo)
+        ) {
+            return null;
+        }
+
+        return primeiro - segundo;
+
+    }
+
+    return null;
+
+}
+
+function prepararCategoriasMaisVotados() {
+
+    categoriasMaisVotados = [];
+    coresCategorias = {};
+
+    if (!dadosGeo) return;
+
+    dadosGeo.features.forEach(feature => {
+
+        const numero =
+            feature.properties.mais_votado_numero;
+
+        if (
+            numero !== null &&
+            numero !== undefined &&
+            numero !== ""
+        ) {
+
+            if (
+                !categoriasMaisVotados.includes(
+                    String(numero)
+                )
+            ) {
+
+                categoriasMaisVotados.push(
+                    String(numero)
+                );
+
+            }
+
+        }
+
+    });
+
+    categoriasMaisVotados.sort();
+
+    const cores =
+        chroma
+            .scale("Set2")
+            .colors(categoriasMaisVotados.length);
+
+    categoriasMaisVotados.forEach(
+        (numero, i) => {
+
+            coresCategorias[numero] =
+                cores[i];
+
+        }
+    );
+
+}
+
+function obterCor(feature) {
+
+    if (
+        visualizacaoAtual === "mais_votado"
+    ) {
+
+        const numero =
+            feature.properties.mais_votado_numero;
+
+        if (
+            numero === null ||
+            numero === undefined ||
+            numero === ""
+        ) {
+            return "#cccccc";
+        }
+
+        return (
+            coresCategorias[
+                String(numero)
+            ] || "#cccccc"
+        );
+
+    }
+
+    const valor =
+        obterValor(feature);
+
+    return getCor(valor);
+
+}
+
+function configurarFeature(
+    feature,
+    layer
+) {
+
+    const props =
+        feature.properties;
+
+    const numeroMaisVotado =
+        props.mais_votado_numero;
+
+    const nomeMaisVotado =
+        props.mais_votado_nome;
+
+    const percentualMaisVotado =
+        props.mais_votado_percentual;
+
+    const numeroSegundo =
+        props.segundo_mais_votado_numero;
+
+    const nomeSegundo =
+        props.segundo_mais_votado_nome;
+
+    const percentualSegundo =
+        props.segundo_mais_votado_percentual;
+
+    let popup = `
+        <b>
+            ${props.locais_agregados || "Local"}
+        </b>
+    `;
+
+    // ==============================
+    // VALOR DA VISUALIZAÇÃO
+    // ==============================
+
+    if (
+        visualizacaoAtual === "indicador" ||
+        visualizacaoAtual === "candidato" ||
+        visualizacaoAtual === "margem"
+    ) {
+
+        const valor =
+            obterValor(feature);
+
+        let valorFormatado = "-";
+
+        if (
+            valor !== null &&
+            valor !== undefined &&
+            !isNaN(Number(valor))
+        ) {
+
+            valorFormatado =
+                Number(valor).toFixed(2);
+
+        }
+
+        let tituloValor;
+
+        if (
+            visualizacaoAtual === "margem"
+        ) {
+
+            tituloValor =
+                "Margem de vitória";
+
+        }
+
+        else {
+
+            tituloValor =
+                nomeIndicadorFormatado();
+
+        }
+
+        popup += `
+            <br><br>
+
+            <b>${tituloValor}</b>:
+            ${valorFormatado}
+        `;
+
+    }
+
+    // ==============================
+    // RESULTADO DA VOTAÇÃO
+    // ==============================
+
+    popup += `
+
+        <hr>
+
+        <b>Mais votado</b><br>
+
+        ${numeroMaisVotado || "-"}
+
+        ${
+            nomeMaisVotado
+                ? " — " + nomeMaisVotado
+                : ""
+        }
+
+        <br>
+
+        ${
+            percentualMaisVotado !== null &&
+            percentualMaisVotado !== undefined
+                ? Number(
+                    percentualMaisVotado
+                  ).toFixed(2) + "%"
+                : ""
+        }
+
+        <br><br>
+
+        <b>2º mais votado</b><br>
+
+        ${numeroSegundo || "-"}
+
+        ${
+            nomeSegundo
+                ? " — " + nomeSegundo
+                : ""
+        }
+
+        <br>
+
+        ${
+            percentualSegundo !== null &&
+            percentualSegundo !== undefined
+                ? Number(
+                    percentualSegundo
+                  ).toFixed(2) + "%"
+                : ""
+        }
+
+    `;
+
+    layer.bindPopup(popup);
+
+    // ==============================
+    // RÓTULO NO MAPA
+    // ==============================
+
+    if (
+        visualizacaoAtual === "mais_votado"
+        &&
+        numeroMaisVotado
+    ) {
+
+        layer.bindTooltip(
+            String(numeroMaisVotado),
+            {
+                permanent: true,
+                direction: "center",
+                className:
+                    "rotulo-votacao"
+            }
+        );
+
+    }
+    else {
+
+        layer.unbindTooltip();
+
+    }
+
+}

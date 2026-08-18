@@ -100,69 +100,36 @@ function desenharAnel(ctx,anel,bbox,escala,margem,altura){
     });
 
 }
-function desenharPoligono(ctx,feature,bbox,escala,margem,altura){
+function obterCorExportacao(feature) {
 
-    const cor =
-        getCor(
-            feature.properties[indicadorAtual]
+    if (
+        visualizacaoAtual === "mais_votado"
+    ) {
+
+        const numero =
+            feature.properties.mais_votado_numero;
+
+        if (
+            numero === null ||
+            numero === undefined ||
+            numero === ""
+        ) {
+
+            return "#cccccc";
+
+        }
+
+        return (
+            coresCategorias[String(numero)]
+            || "#cccccc"
         );
 
-    ctx.beginPath();
-
-    const geom =
-        feature.geometry;
-
-    if(
-        geom.type==="Polygon"
-    ){
-
-        geom.coordinates.forEach(anel=>{
-
-            desenharAnel(
-                ctx,
-                anel,
-                bbox,
-                escala,
-                margem,
-                altura
-            );
-
-        });
-
     }
 
-    if(
-        geom.type==="MultiPolygon"
-    ){
+    const valor =
+        obterValor(feature);
 
-        geom.coordinates.forEach(pol=>{
-
-            pol.forEach(anel=>{
-
-                desenharAnel(
-                    ctx,
-                    anel,
-                    bbox,
-                    escala,
-                    margem,
-                    altura
-                );
-
-            });
-
-        });
-
-    }
-
-    ctx.fillStyle = cor;
-
-    ctx.fill();
-
-    ctx.strokeStyle="#666";
-
-    ctx.lineWidth=1;
-
-    ctx.stroke();
+    return getCor(valor);
 
 }
 
@@ -175,6 +142,14 @@ function desenharPoligono(ctx,feature,bbox,escala,margem,altura){
 async function gerarMapaCanvas() {
 
     if (!dadosGeo) return;
+
+    if (
+        visualizacaoAtual === "mais_votado"
+    ) {
+
+        prepararCategoriasMaisVotados();
+
+    }
 
     // -----------------------
     // CONFIGURAÇÃO
@@ -322,12 +297,34 @@ const offsetY =
 
             });
 
+            if (
+    visualizacaoAtual === "mais_votado"
+) {
+
+    dadosGeo.features.forEach(feature => {
+
+        const numero =
+            feature.properties
+                .mais_votado_numero;
+
+        if (
+            numero === null ||
+            numero === undefined ||
+            numero === ""
+        ) {
+            return;
+        }
+
+        // aqui calculamos o centro do polígono
+        // e desenhamos o número
+    });
+
+}
+
         }
 
         ctx.fillStyle =
-            getCor(
-                feature.properties[indicadorAtual]
-            );
+    obterCorExportacao(feature);
 
         ctx.fill();
 
@@ -351,7 +348,7 @@ const offsetY =
 ctx.fillStyle = "#111";
 
 ctx.fillText(
-   `${nomeCidadeFormatado()} - 2022`,
+    `${nomeCidadeFormatado()} - ${eleicaoAtual}`,
     margem,
     100
 );
@@ -360,29 +357,162 @@ ctx.font = "36px Arial";
 
 ctx.fillStyle = "#555";
 
+let subtitulo = "";
+
+if (
+    visualizacaoAtual === "indicador"
+) {
+
+    subtitulo =
+        "Indicador: " +
+        nomeIndicadorFormatado();
+
+}
+
+else if (
+    visualizacaoAtual === "candidato"
+) {
+
+    subtitulo =
+        "Candidato: " +
+        nomeCampoFormatado(indicadorAtual);
+
+}
+
+else if (
+    visualizacaoAtual === "mais_votado"
+) {
+
+    subtitulo =
+        "Visualização: Candidato mais votado";
+
+}
+
+else if (
+    visualizacaoAtual === "margem"
+) {
+
+    subtitulo =
+        "Visualização: Margem de vitória";
+
+}
+
 ctx.fillText(
-    "Indicador: " + nomeIndicadorFormatado(),
+    subtitulo,
     margem,
     150
 );
     // -----------------------
-    // LEGENDA
-    // -----------------------
+// LEGENDA
+// -----------------------
 
-const legendaX = largura - legenda + 60;
-    let legendaY = cabecalho;
+const legendaX =
+    largura - legenda + 60;
 
-    ctx.fillStyle = "#000";
-    ctx.font = "bold 38px Arial";
-    ctx.fillText("Legenda", legendaX, legendaY);
+let legendaY =
+    cabecalho;
 
-    legendaY += 40;
+ctx.fillStyle = "#000";
 
-    ctx.font = "30px Arial";
+ctx.font =
+    "bold 38px Arial";
 
-    for (let i = 0; i < breaks.length - 1; i++) {
+ctx.fillText(
+    "Legenda",
+    legendaX,
+    legendaY
+);
 
-        ctx.fillStyle = cores[i];
+legendaY += 55;
+
+
+// =====================================
+// MAIS VOTADO
+// =====================================
+
+if (
+    visualizacaoAtual === "mais_votado"
+) {
+
+    ctx.font =
+        "28px Arial";
+
+    categoriasMaisVotados
+        .forEach(numero => {
+
+            const cor =
+                coresCategorias[numero];
+
+            const feature =
+                dadosGeo.features.find(
+                    f =>
+                        String(
+                            f.properties
+                                .mais_votado_numero
+                        ) === String(numero)
+                );
+
+            const nome =
+                feature
+                    ?.properties
+                    ?.mais_votado_nome
+                || "";
+
+            ctx.fillStyle =
+                cor || "#cccccc";
+
+            ctx.fillRect(
+                legendaX,
+                legendaY - 25,
+                36,
+                36
+            );
+
+            ctx.strokeStyle =
+                "#555";
+
+            ctx.lineWidth = 1;
+
+            ctx.strokeRect(
+                legendaX,
+                legendaY - 25,
+                36,
+                36
+            );
+
+            ctx.fillStyle =
+                "#000";
+
+            ctx.fillText(
+                `${numero}${nome ? " — " + nome : ""}`,
+                legendaX + 55,
+                legendaY + 5
+            );
+
+            legendaY += 50;
+
+        });
+
+}
+
+
+// =====================================
+// JENKS
+// =====================================
+
+else {
+
+    ctx.font =
+        "30px Arial";
+
+    for (
+        let i = 0;
+        i < breaks.length - 1;
+        i++
+    ) {
+
+        ctx.fillStyle =
+            cores[i];
 
         ctx.fillRect(
             legendaX,
@@ -391,8 +521,11 @@ const legendaX = largura - legenda + 60;
             36
         );
 
-        ctx.strokeStyle = "#555";
+        ctx.strokeStyle =
+            "#555";
+
         ctx.lineWidth = 1;
+
         ctx.strokeRect(
             legendaX,
             legendaY,
@@ -400,7 +533,8 @@ const legendaX = largura - legenda + 60;
             36
         );
 
-        ctx.fillStyle = "#000";
+        ctx.fillStyle =
+            "#000";
 
         ctx.fillText(
             `${breaks[i].toFixed(2)} – ${breaks[i + 1].toFixed(2)}`,
@@ -411,6 +545,8 @@ const legendaX = largura - legenda + 60;
         legendaY += 55;
 
     }
+
+}
 
     // -----------------------
     // MOLDURA
@@ -434,7 +570,7 @@ const legendaX = largura - legenda + 60;
         document.createElement("a");
 
     link.download =
-        `${cidadeAtual}_${indicadorAtual}.png`;
+    `${nomeArquivoExportacao()}.png`;
 
     link.href =
         canvas.toDataURL("image/png");
@@ -468,8 +604,8 @@ async function baixarMapaPDF() {
     );
 
     pdf.save(
-        `${cidadeAtual}_${indicadorAtual}.pdf`
-    );
+    `${nomeArquivoExportacao()}.pdf`
+);
 
 }
 
@@ -486,5 +622,24 @@ async function baixarMapaJPEG(){
         canvas.toDataURL("image/png");
 
     link.click();
+
+}
+
+
+function nomeArquivoExportacao() {
+
+    let visualizacao =
+        visualizacaoAtual;
+
+    if (
+        visualizacaoAtual === "candidato"
+    ) {
+
+        visualizacao =
+            indicadorAtual;
+
+    }
+
+    return `${cidadeAtual}_${eleicaoAtual}_${visualizacao}`;
 
 }

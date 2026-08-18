@@ -16,6 +16,12 @@
 
     <h2>Mapa Eleitoral</h2>
 
+    <label>Eleição</label>
+    <select id="eleicao">
+        <option value="2022" selected>2022</option>
+        <option value="2024">2024</option>
+    </select>
+
     <label>Cidade</label>
     <select id="cidade">
         <option value="americana">Americana</option>
@@ -43,13 +49,19 @@
         <option value="são carlos">São Carlos</option>
         <option value="são paulo1">São Paulo - Leste</option>
         <option value="são paulo2">São Paulo - Centro Expandido</option>
-        <option value="são paulo3">São Paulo – Raio universitário oeste </option>
-        <option value="são paulo4">São Paulo – Sul Nobre </option>
-
-    
+        <option value="são paulo3">São Paulo – Raio universitário oeste</option>
+        <option value="são paulo4">São Paulo – Sul Nobre</option>
     </select>
 
-    <label>Indicador</label>
+    <label>Visualização</label>
+    <select id="visualizacao">
+        <option value="indicador" selected>Indicador</option>
+        <option value="candidato">Candidato</option>
+        <option value="mais_votado">Mais votado</option>
+        <option value="margem">Margem de vitória</option>
+    </select>
+
+    <label>Indicador / Candidato</label>
     <select id="indicador"></select>
 
     <label>Classes (Jenks)</label>
@@ -72,8 +84,9 @@
     <button id="baixarMapa">
         Baixar JPEG
     </button>
+
     <button id="baixarPDF">
-    Baixar PDF
+        Baixar PDF
     </button>
 
 </div>
